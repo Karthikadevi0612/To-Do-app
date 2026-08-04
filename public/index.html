@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>My Notes</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="container">
+      <header class="page-header">
+        <p class="workspace-label">Personal workspace</p>
+        <h1>My Notes</h1>
+      </header>
+
+      <main class="app-shell">
+        <section class="panel">
+          <h2>Add Note</h2>
+          <form id="noteForm">
+            <div class="field-group">
+              <label for="title">Title</label>
+              <input id="title" name="title" type="text" placeholder="e.g. Grocery list" required />
+            </div>
+
+            <div class="field-group">
+              <label for="details">Details</label>
+              <textarea id="details" name="details" rows="5" placeholder="Write your note here..." required></textarea>
+            </div>
+
+            <button id="submitBtn" type="submit" class="primary-btn">Save Note</button>
+            <button id="cancelEditBtn" type="button" class="secondary-btn hidden" style="margin-top: 10px;">Cancel Edit</button>
+          </form>
+        </section>
+
+        <section class="panel notes-panel">
+          <div class="notes-header">
+            <h2>All Notes</h2>
+            <button id="clearAllBtn" class="secondary-btn" type="button">Clear All</button>
+          </div>
+
+          <div id="statusMessage" class="status-message" aria-live="polite"></div>
+          <ul id="notesList" class="notes-list"></ul>
+        </section>
+      </main>
+    </div>
+
+    <script src="/script.js"></script>
+  </body>
+</html>
