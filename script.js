@@ -4,13 +4,24 @@ const statusMessage = document.getElementById('statusMessage');
 const clearAllBtn = document.getElementById('clearAllBtn');
 const submitBtn = document.getElementById('submitBtn');
 const cancelEditBtn = document.getElementById('cancelEditBtn');
+const STORAGE_KEY = 'github-notes-local-data';
 
-const DEMO_NOTE = {
-  id: 1,
-  title: 'GitHub Pages preview',
-  details: 'This website is visible on GitHub Pages, but the full MySQL-backed CRUD app needs a backend server. Run the Node app locally or deploy the backend on Render/Heroku/Vercel to save real notes.',
-  created_at: new Date().toISOString().slice(0, 19).replace('T', ' ')
-};
+function getLocalNotes() {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    return saved ? JSON.parse(saved) : [];
+  } catch (error) {
+    return [];
+  }
+}
+
+function setLocalNotes(notes) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(notes));
+}
+
+function makeTimestamp() {
+  return new Date().toISOString().slice(0, 19).replace('T', ' ');
+}
 
 async function setStatus(message, type = '') {
   statusMessage.textContent = message;
@@ -29,9 +40,16 @@ async function fetchNotes() {
       throw new Error(data.message || 'Unable to load notes.');
     }
 
-    return data;
+    setLocalNotes(Array.isArray(data) ? data : []);
+    return Array.isArray(data) ? data : [];
   } catch (error) {
-    return [DEMO_NOTE];
+    const localNotes = getLocalNotes();
+    return localNotes.length ? localNotes : [{
+      id: 1,
+      title: 'GitHub Pages demo note',
+      details: 'Your notes are now stored in the browser on this device.',
+      created_at: makeTimestamp()
+    }];
   }
 }
 
@@ -66,7 +84,7 @@ function escapeHtml(value) {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
+    .replace(/\"/g, '&quot;')
     .replace(/'/g, '&#039;');
 }
 
@@ -74,8 +92,9 @@ async function loadNotes() {
   try {
     const notes = await fetchNotes();
     renderNotes(notes);
-    if (notes.length === 1 && notes[0].title === 'GitHub Pages preview') {
-      setStatus('GitHub Pages is showing the static preview. For real note storage, use the backend server.', 'success');
+    const isLocalMode = notes.some((note) => note.title === 'GitHub Pages demo note');
+    if (isLocalMode) {
+      setStatus('Browser storage is active. Your notes are saved on this device.', 'success');
     }
   } catch (error) {
     renderNotes([]);
@@ -90,6 +109,31 @@ function resetForm() {
   cancelEditBtn.classList.add('hidden');
 }
 
+function saveNoteLocally(note) {
+  const notes = getLocalNotes();
+  const nextNotes = [note, ...notes.filter((item) => item.id !== note.id)];
+  setLocalNotes(nextNotes);
+  return nextNotes;
+}
+
+function updateNoteLocally(id, title, details) {
+  const notes = getLocalNotes();
+  const nextNotes = notes.map((note) => {
+    if (Number(note.id) === Number(id)) {
+      return { ...note, title, details, created_at: note.created_at || makeTimestamp() };
+    }
+    return note;
+  });
+  setLocalNotes(nextNotes);
+  return nextNotes;
+}
+
+function deleteNoteLocally(id) {
+  const notes = getLocalNotes().filter((note) => Number(note.id) !== Number(id));
+  setLocalNotes(notes);
+  return notes;
+}
+
 noteForm.addEventListener('submit', async (event) => {
   event.preventDefault();
 
@@ -101,28 +145,38 @@ noteForm.addEventListener('submit', async (event) => {
     return;
   }
 
-  try {
-    const editId = noteForm.dataset.editId;
-    const method = editId ? 'PUT' : 'POST';
-    const url = editId ? `/api/notes/${editId}` : '/api/notes';
+  const editId = noteForm.dataset.editId;
 
-    const response = await fetch(url, {
-      method,
+  try {
+    const response = await fetch(editId ? `/api/notes/${editId}` : '/api/notes', {
+      method: editId ? 'PUT' : 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ title, details })
     });
 
     const data = await response.json();
 
-    if (!response.ok) {
-      throw new Error(data.message || 'Unable to save note.');
+    if (response.ok) {
+      resetForm();
+      await loadNotes();
+      setStatus(editId ? 'Note updated successfully.' : 'Note saved successfully.', 'success');
+      return;
     }
 
-    resetForm();
-    await loadNotes();
-    setStatus(editId ? 'Note updated successfully.' : 'Note saved successfully.', 'success');
+    throw new Error(data.message || 'Unable to save note.');
   } catch (error) {
-    setStatus('GitHub Pages cannot save notes because there is no backend server connected.', 'error');
+    const saved = editId
+      ? updateNoteLocally(editId, title, details)
+      : saveNoteLocally({
+          id: Date.now(),
+          title,
+          details,
+          created_at: makeTimestamp()
+        });
+
+    resetForm();
+    renderNotes(saved);
+    setStatus(editId ? 'Updated locally in browser storage.' : 'Saved locally in browser storage.', 'success');
   }
 });
 
@@ -131,14 +185,17 @@ clearAllBtn.addEventListener('click', async () => {
     const response = await fetch('/api/notes', { method: 'DELETE' });
     const data = await response.json();
 
-    if (!response.ok) {
-      throw new Error(data.message || 'Unable to clear notes.');
+    if (response.ok) {
+      await loadNotes();
+      setStatus('All notes were cleared.', 'success');
+      return;
     }
 
-    await loadNotes();
-    setStatus('All notes were cleared.', 'success');
+    throw new Error(data.message || 'Unable to clear notes.');
   } catch (error) {
-    setStatus('This static GitHub Pages preview cannot clear notes without the backend app.', 'error');
+    setLocalNotes([]);
+    renderNotes([]);
+    setStatus('All local notes were cleared.', 'success');
   }
 });
 
@@ -173,17 +230,23 @@ notesList.addEventListener('click', async (event) => {
     const response = await fetch(`/api/notes/${id}`, { method: 'DELETE' });
     const data = await response.json();
 
-    if (!response.ok) {
-      throw new Error(data.message || 'Unable to delete note.');
+    if (response.ok) {
+      await loadNotes();
+      if (noteForm.dataset.editId === id) {
+        resetForm();
+      }
+      setStatus('Note deleted.', 'success');
+      return;
     }
 
-    await loadNotes();
+    throw new Error(data.message || 'Unable to delete note.');
+  } catch (error) {
+    const nextNotes = deleteNoteLocally(id);
+    renderNotes(nextNotes);
     if (noteForm.dataset.editId === id) {
       resetForm();
     }
-    setStatus('Note deleted.', 'success');
-  } catch (error) {
-    setStatus('This static preview cannot delete notes without the backend app.', 'error');
+    setStatus('Note deleted from local storage.', 'success');
   }
 });
 
